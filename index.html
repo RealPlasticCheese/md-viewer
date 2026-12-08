@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown Viewer</title>
+
+    <link rel="manifest" href="./manifest.webmanifest">
+    <meta name="theme-color" content="#292929">
+    <link rel="icon" href="./icon-192.png">
+
+    <script src="./marked.min.js"></script>
+
+    <style>
+        :root {
+            color-scheme: light dark;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #1e1e1e;
+            color: #ddd;
+        }
+
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: #292929;
+            border-bottom: 1px solid #444;
+        }
+
+        .bar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 18px;
+        }
+
+        #notice {
+            padding: 8px 18px;
+            border-top: 1px solid #6b5a2e;
+            background: #3b3320;
+            color: #f3d98b;
+            font-size: 14px;
+        }
+
+        #installBanner {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 18px;
+            border-top: 1px solid #2f5a80;
+            background: #1d2f42;
+            color: #cfe6ff;
+            font-size: 14px;
+        }
+
+        #installBanner[hidden] {
+            display: none;
+        }
+
+        #installButton {
+            margin-left: auto;
+            flex-shrink: 0;
+            background: #2f6db5;
+            border-color: #3d82d1;
+        }
+
+        #installButton:hover {
+            background: #3a7cc7;
+        }
+
+        #installButton:disabled {
+            opacity: 0.6;
+            cursor: default;
+        }
+
+        button {
+            padding: 8px 14px;
+            border: 1px solid #666;
+            border-radius: 5px;
+            background: #3a3a3a;
+            color: white;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #4a4a4a;
+        }
+
+        #filename {
+            color: #aaa;
+        }
+
+        #dropMessage {
+            margin-left: auto;
+            color: #999;
+            font-size: 14px;
+        }
+
+        main {
+            max-width: 1000px;
+            min-height: calc(100vh - 60px);
+            margin: 0 auto;
+            padding: 30px;
+            line-height: 1.6;
+        }
+
+        main [id] {
+            scroll-margin-top: 70px;
+        }
+
+        body.dragging main {
+            outline: 3px dashed #888;
+            outline-offset: -12px;
+        }
+
+        h1, h2, h3, h4, h5, h6 {
+            color: #fff;
+            line-height: 1.25;
+        }
+
+        a {
+            color: #74b9ff;
+        }
+
+        pre {
+            overflow-x: auto;
+            padding: 16px;
+            background: #111;
+            border-radius: 6px;
+        }
+
+        code {
+            padding: 2px 5px;
+            background: #333;
+            border-radius: 4px;
+            font-family: Consolas, monospace;
+        }
+
+        pre code {
+            padding: 0;
+            background: transparent;
+        }
+
+        blockquote {
+            margin-left: 0;
+            padding-left: 16px;
+            border-left: 4px solid #666;
+            color: #aaa;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 8px 12px;
+            border: 1px solid #555;
+            text-align: left;
+        }
+
+        th {
+            background: #333;
+        }
+
+        img {
+            max-width: 100%;
+        }
+
+        hr {
+            border: 0;
+            border-top: 1px solid #555;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div class="bar">
+            <button id="backButton" title="Back (Alt+Left)" hidden>&larr; Back</button>
+            <button id="openButton">Open Markdown File</button>
+            <input id="fileInput" type="file" accept=".md,.markdown,text/markdown,text/plain" hidden>
+
+            <span id="filename">No file selected</span>
+            <span id="dropMessage">Drag and drop a Markdown file anywhere</span>
+        </div>
+        <div id="installBanner" role="status" hidden>
+            <span id="installText"></span>
+            <button id="installButton" hidden>Install app</button>
+        </div>
+        <div id="notice" role="status" hidden></div>
+    </header>
+
+    <main id="viewer">
+        <h1>Markdown Viewer</h1>
+        <p>Open or drag a <code>.md</code> file (or a folder) onto this window.</p>
+    </main>
+
+    <script>
+        const backButton = document.getElementById("backButton");
+        const openButton = document.getElementById("openButton");
+        const fileInput = document.getElementById("fileInput");
+        const filename = document.getElementById("filename");
+        const notice = document.getElementById("notice");
+        const viewer = document.getElementById("viewer");
+
+        // Linked files are routed by extension: Markdown and images render here, PDFs open in a
+        // new window, Office/archive files get a notice, anything else shows as plain text.
+        const MARKDOWN_FILE = /\.(md|markdown|mdown|mkd)$/i;
+        const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i;
+        const PDF_FILE = /\.pdf$/i;
+        const BINARY_FILE = /\.(xlsx|xlsm|xls|docx?|pptx?|zip|7z|gz|tar|exe|dll|msi|bak|mdf|ldf|parquet)$/i;
+
+        // This window's own history, one entry per page shown, so Back/Forward (Alt+Left/Right) work.
+        let entries = [];
+        let pos = -1;
+        let renderToken = 0;
+        let pageUrls = [];
+        history.scrollRestoration = "manual";
+
+        openButton.addEventListener("click", async () => {
+            if (!("showOpenFilePicker" in window)) {
+                fileInput.click();
+                return;
+            }
+
+            try {
+                const current = entries[pos];
+                const [handle] = await window.showOpenFilePicker({
+                    types: [{
+                        description: "Markdown",
+                        accept: { "text/markdown": [".md", ".markdown", ".mdown", ".mkd"], "text/plain": [".txt"] }
+                    }],
+                    ...(current && current.handle ? { startIn: current.handle } : {})
+                });
+                await openHandle(handle);
+            } catch (error) {
+                if (error.name !== "AbortError") showError(error);
+            }
+        });
+
+        fileInput.addEventListener("change", () => {
+            const file = fileInput.files[0];
+
+            if (file) {
+                navigate({ kind: "markdown", name: file.name, file }, "").catch(showError);
+            }
+        });
+
+        backButton.addEventListener("click", () => history.back());
+
+        window.addEventListener("popstate", event => {
+            const target = event.state ? event.state.mdv : undefined;
+            if (typeof target !== "number" || !entries[target]) return;
+
+            if (entries[pos]) entries[pos].scrollY = window.scrollY;
+            pos = target;
+            render(entries[pos], "", entries[pos].scrollY || 0).catch(showError);
+        });
+
+        // A file or folder opened directly: Explorer double-click, drop, or Open. Only a handle (not
+        // a plain File) can reach the file's folder, so the <input> fallback can't follow links.
+        async function openHandle(handle) {
+            const entry = { handle, name: handle.name, kind: handle.kind === "directory" ? "directory" : "markdown" };
+
+            if (handle.kind === "directory") {
+                // A dropped folder arrives with read access to itself, so it is the root for its links.
+                attachRoot(entry, handle, []);
+                await rememberRoot(handle);
+            } else {
+                const remembered = await rememberedRootFor(handle, 0);
+                if (remembered && remembered.permission === "granted") {
+                    attachRoot(entry, remembered.root, remembered.segments);
+                }
+            }
+
+            await navigate(entry, "");
+        }
+
+        async function navigate(entry, fragment) {
+            if (entries[pos]) entries[pos].scrollY = window.scrollY;
+            entries = entries.slice(0, pos + 1);
+            entries.push(entry);
+            pos = entries.length - 1;
+
+            if (pos === 0) history.replaceState({ mdv: pos }, "");
+            else history.pushState({ mdv: pos }, "");
+
+            await render(entry, fragment, 0);
+        }
+
+        async function render(entry, fragment, scrollY) {
+            const token = ++renderToken;
+            const newUrls = [];
+            let html;
+
+            if (entry.kind === "directory") {
+                html = await directoryHtml(entry);
+            } else {
+                const file = entry.handle ? await entry.handle.getFile() : entry.file;
+
+                if (entry.kind === "image") {
+                    const url = URL.createObjectURL(file);
+                    newUrls.push(url);
+                    html = `<h1>${escapeHtml(entry.name)}</h1><img src="${url}" alt="${escapeHtml(entry.name)}">`;
+                } else {
+                    const text = await file.text();
+                    html = entry.kind === "text"
+                        ? `<h1>${escapeHtml(entry.name)}</h1><pre><code>${escapeHtml(text)}</code></pre>`
+                        : marked.parse(text);
+                }
+            }
+
+            if (token !== renderToken) {
+                newUrls.forEach(url => URL.revokeObjectURL(url));
+                return;
+            }
+
+            const template = document.createElement("template");
+            template.innerHTML = html;
+            holdRelativeImages(template.content);
+
+            pageUrls.forEach(url => URL.revokeObjectURL(url));
+            pageUrls = newUrls;
+            viewer.replaceChildren(template.content);
+            addHeadingIds(viewer);
+            markExternalLinks(viewer);
+
+            const path = entry.segments && entry.segments.length ? entry.segments.join("/") : entry.name;
+            filename.textContent = entry.kind === "directory" ? `${path}/` : path;
+            document.title = `${entry.name} - Markdown Viewer`;
+            backButton.hidden = pos <= 0;
+            hideNotice();
+
+            if (!scrollToFragment(fragment)) {
+                window.scrollTo(0, scrollY);
+            }
+
+            loadRelativeImages(entry, token);
+        }
+
+        // --- Links: relative paths resolve against the opened file's folder, not this app's address ---
+        viewer.addEventListener("click", onLinkClick);
+        viewer.addEventListener("auxclick", event => {
+            if (event.button === 1) onLinkClick(event);
+        });
+
+        function onLinkClick(event) {
+            const link = event.target.closest("a[href]");
+            if (!link) return;
+
+            const href = link.getAttribute("href").trim();
+            const kind = linkKind(href);
+            if (kind === "external") return;
+
+            event.preventDefault();
+
+            if (kind === "anchor") {
+                scrollToFragment(href.slice(1));
+            } else if (kind === "absolute") {
+                showNotice(`Absolute paths can't be opened from here; link relative to this file instead: ${href}`);
+            } else {
+                followLink(href).catch(showError);
+            }
+        }
+
+        function linkKind(href) {
+            if (href.startsWith("#")) return "anchor";
+            if (/^([a-z]:[\\/]|file:|\\\\)/i.test(href)) return "absolute";
+            if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) return "external";
+            return "relative";
+        }
+
+        async function followLink(href) {
+            const from = entries[pos];
+            if (!from) return;
+
+            const { path, fragment } = splitHref(href);
+            if (!path) {
+                scrollToFragment(fragment);
+                return;
+            }
+
+            if (!from.handle) {
+                showNotice("This file was opened without access to its folder, so its links can't be followed. Reopen it by double-clicking it, dragging it here, or with Open Markdown File.");
+                return;
+            }
+
+            const fromRoot = path.startsWith("/");
+            const levelsUp = fromRoot ? 0 : levelsAbove(path);
+
+            if (!from.root || from.baseDir.length < levelsUp) {
+                const found = await rootFor(from.handle, levelsUp);
+                if (!found) return;
+                attachRoot(from, found.root, found.segments);
+            } else if (!(await ensureReadAccess(from.root))) {
+                showNotice(`Links need read access to “${from.root.name}”. Click the link again and allow it.`);
+                return;
+            }
+
+            const segments = resolvePath(fromRoot ? [] : from.baseDir, path);
+            if (!segments) {
+                showNotice(`That link points outside “${from.root.name}”.`);
+                return;
+            }
+
+            const where = [from.root.name, ...segments].join("/");
+            let handle;
+            try {
+                handle = await handleAt(from.root, segments, path.endsWith("/"));
+            } catch {
+                showNotice(`Not found: ${where}`);
+                return;
+            }
+
+            const name = segments.length ? segments[segments.length - 1] : from.root.name;
+            const entry = { handle, name, kind: handle.kind === "directory" ? "directory" : kindOf(name) };
+            attachRoot(entry, from.root, segments);
+
+            if (entry.kind === "pdf") {
+                await openInNewWindow(handle);
+            } else if (entry.kind === "binary" || (entry.kind === "text" && await looksBinary(handle))) {
+                showNotice(`${name} can't be previewed here. It's at ${where}`);
+            } else {
+                await navigate(entry, fragment);
+            }
+        }
+
+        // --- Folder access: links resolve inside a "root" folder the user has granted read access to ---
+        function attachRoot(entry, root, segments) {
+            entry.root = root;
+            entry.segments = segments;
+            entry.baseDir = entry.kind === "directory" ? segments : segments.slice(0, -1);
+        }
+
+        async function rootFor(handle, levelsUp) {
+            const remembered = await rememberedRootFor(handle, levelsUp);
+
+            if (remembered) {
+                if (remembered.permission === "granted"
+                    || await remembered.root.requestPermission({ mode: "read" }) === "granted") {
+                    return remembered;
+                }
+                showNotice(`Links need read access to “${remembered.root.name}”. Click the link again and allow it.`);
+                return null;
+            }
+
+            return pickRoot(handle, levelsUp);
+        }
+
+        async function pickRoot(handle, levelsUp) {
+            if (!("showDirectoryPicker" in window)) {
+                showNotice("This browser can't grant folder access, so links can't be followed.");
+                return null;
+            }
+
+            showNotice(levelsUp
+                ? `This link goes ${levelsUp} folder${levelsUp > 1 ? "s" : ""} above the one containing “${handle.name}”. Choose a folder at least that high.`
+                : `To follow links, choose the folder containing “${handle.name}” (or one above it). You're only asked once per folder.`);
+
+            let root;
+            try {
+                root = await window.showDirectoryPicker({ mode: "read", startIn: handle });
+            } catch (error) {
+                if (error.name !== "AbortError") throw error;
+                showNotice("Link not followed: it needs access to the folder. Click it again to choose one.");
+                return null;
+            }
+
+            const segments = await relativePath(root, handle);
+            if (!segments) {
+                showNotice(`“${root.name}” doesn't contain “${handle.name}”. Click the link again and choose the folder it's in, or one above it.`);
+                return null;
+            }
+
+            await rememberRoot(root);
+
+            if (baseDirLength(handle, segments) < levelsUp) {
+                showNotice(`That link points above “${root.name}”. Click it again and choose a higher folder.`);
+                return null;
+            }
+
+            return { root, segments };
+        }
+
+        async function rememberedRootFor(handle, levelsUp) {
+            let best = null;
+
+            for (const root of await rememberedRoots()) {
+                const segments = await relativePath(root, handle);
+                if (!segments || baseDirLength(handle, segments) < levelsUp) continue;
+
+                let permission = "denied";
+                try {
+                    permission = await root.queryPermission({ mode: "read" });
+                } catch {
+                    continue;
+                }
+                if (permission === "denied") continue;
+
+                const better = !best
+                    || (permission === "granted" && best.permission !== "granted")
+                    || (permission === best.permission && segments.length > best.segments.length);
+                if (better) best = { root, segments, permission };
+            }
+
+            return best;
+        }
+
+        async function ensureReadAccess(root) {
+            try {
+                return await root.queryPermission({ mode: "read" }) === "granted"
+                    || await root.requestPermission({ mode: "read" }) === "granted";
+            } catch {
+                return false;
+            }
+        }
+
+        async function relativePath(root, handle) {
+            try {
+                return await root.resolve(handle);
+            } catch {
+                return null;
+            }
+        }
+
+        function baseDirLength(handle, segments) {
+            return handle.kind === "directory" ? segments.length : segments.length - 1;
+        }
+
+        // Granted folders are kept in IndexedDB so each folder is only chosen once.
+        let rootStore;
+
+        function openRootStore() {
+            rootStore = rootStore || new Promise((resolve, reject) => {
+                const request = indexedDB.open("md-viewer", 1);
+                request.onupgradeneeded = () => request.result.createObjectStore("roots");
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            return rootStore;
+        }
+
+        async function rememberedRoots() {
+            try {
+                const db = await openRootStore();
+                return await new Promise((resolve, reject) => {
+                    const request = db.transaction("roots").objectStore("roots").get("list");
+                    request.onsuccess = () => resolve(request.result || []);
+                    request.onerror = () => reject(request.error);
+                });
+            } catch (error) {
+                console.warn("Could not read remembered folders:", error);
+                return [];
+            }
+        }
+
+        async function rememberRoot(root) {
+            try {
+                const kept = [root];
+                for (const other of await rememberedRoots()) {
+                    if (kept.length < 20 && !(await other.isSameEntry(root).catch(() => false))) kept.push(other);
+                }
+
+                const db = await openRootStore();
+                await new Promise((resolve, reject) => {
+                    const transaction = db.transaction("roots", "readwrite");
+                    transaction.objectStore("roots").put(kept, "list");
+                    transaction.oncomplete = () => resolve();
+                    transaction.onerror = () => reject(transaction.error);
+                });
+            } catch (error) {
+                console.warn("Could not remember folder:", error);
+            }
+        }
+
+        // --- Paths ---
+        function splitHref(href) {
+            const hash = href.indexOf("#");
+            let path = hash >= 0 ? href.slice(0, hash) : href;
+            const query = path.indexOf("?");
+            if (query >= 0) path = path.slice(0, query);
+            return { path, fragment: hash >= 0 ? href.slice(hash + 1) : "" };
+        }
+
+        function levelsAbove(path) {
+            let depth = 0;
+            let lowest = 0;
+
+            for (const part of path.split(/[\\/]+/)) {
+                if (part === "..") lowest = Math.min(lowest, --depth);
+                else if (part && part !== ".") depth++;
+            }
+
+            return Math.abs(lowest);
+        }
+
+        function resolvePath(baseDir, path) {
+            const segments = [...baseDir];
+
+            for (const part of path.split(/[\\/]+/).map(safeDecode)) {
+                if (!part || part === ".") continue;
+                if (part !== "..") segments.push(part);
+                else if (segments.length) segments.pop();
+                else return null;
+            }
+
+            return segments;
+        }
+
+        async function handleAt(root, segments, wantDirectory) {
+            if (!segments.length) return root;
+
+            let folder = root;
+            for (const part of segments.slice(0, -1)) {
+                folder = await folder.getDirectoryHandle(part);
+            }
+
+            const last = segments[segments.length - 1];
+            if (wantDirectory) return folder.getDirectoryHandle(last);
+
+            try {
+                return await folder.getFileHandle(last);
+            } catch (error) {
+                if (error.name === "TypeMismatchError") return folder.getDirectoryHandle(last);
+                throw error;
+            }
+        }
+
+        function kindOf(name) {
+            if (MARKDOWN_FILE.test(name)) return "markdown";
+            if (IMAGE_FILE.test(name)) return "image";
+            if (PDF_FILE.test(name)) return "pdf";
+            if (BINARY_FILE.test(name)) return "binary";
+            return "text";
+        }
+
+        async function looksBinary(handle) {
+            const head = await (await handle.getFile()).slice(0, 8000).arrayBuffer();
+            return new Uint8Array(head).includes(0);
+        }
+
+        async function openInNewWindow(handle) {
+            const url = URL.createObjectURL(await handle.getFile());
+            if (!window.open(url, "_blank")) {
+                showNotice("The new window was blocked. Click the link again.");
+            }
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+
+        // --- Rendering helpers ---
+        async function directoryHtml(entry) {
+            const items = [];
+            for await (const [name, handle] of entry.handle.entries()) {
+                items.push({ name, isFolder: handle.kind === "directory" });
+            }
+
+            items.sort((a, b) => a.isFolder !== b.isFolder
+                ? (a.isFolder ? -1 : 1)
+                : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+
+            const rows = items.map(item => {
+                const suffix = item.isFolder ? "/" : "";
+                return `<li><a href="${encodeURIComponent(item.name)}${suffix}">${escapeHtml(item.name)}${suffix}</a></li>`;
+            });
+            if (entry.segments.length) rows.unshift(`<li><a href="../">../</a></li>`);
+
+            return `<h1>${escapeHtml(entry.name)}/</h1><ul>${rows.join("")}</ul>`;
+        }
+
+        // GitHub-style heading ids, so links like other.md#some-heading land on the heading.
+        function addHeadingIds(container) {
+            const seen = new Map();
+
+            for (const heading of container.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+                if (heading.id) continue;
+
+                const slug = heading.textContent.trim().toLowerCase()
+                    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
+                    .replace(/ /g, "-");
+                if (!slug) continue;
+
+                const count = seen.get(slug) || 0;
+                seen.set(slug, count + 1);
+                heading.id = count ? `${slug}-${count}` : slug;
+            }
+        }
+
+        function markExternalLinks(container) {
+            for (const link of container.querySelectorAll("a[href]")) {
+                if (linkKind(link.getAttribute("href").trim()) === "external") {
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                }
+            }
+        }
+
+        function scrollToFragment(fragment) {
+            if (!fragment) return false;
+
+            const id = safeDecode(fragment);
+            const target = document.getElementById(id) || document.getElementById(id.toLowerCase());
+            if (!target || !viewer.contains(target)) return false;
+
+            target.scrollIntoView();
+            return true;
+        }
+
+        // Relative <img> paths would also resolve against this app's address; read them from the folder instead.
+        function holdRelativeImages(content) {
+            for (const img of content.querySelectorAll("img[src]")) {
+                const src = img.getAttribute("src").trim();
+                if (linkKind(src) === "relative") {
+                    img.dataset.localSrc = src;
+                    img.removeAttribute("src");
+                }
+            }
+        }
+
+        async function loadRelativeImages(entry, token) {
+            const images = viewer.querySelectorAll("img[data-local-src]");
+            if (!images.length || !entry.root) return;
+
+            try {
+                if (await entry.root.queryPermission({ mode: "read" }) !== "granted") return;
+            } catch {
+                return;
+            }
+
+            for (const img of images) {
+                const segments = resolvePath(entry.baseDir, splitHref(img.dataset.localSrc).path);
+                if (!segments) continue;
+
+                try {
+                    const file = await (await handleAt(entry.root, segments, false)).getFile();
+                    if (token !== renderToken) return;
+
+                    const url = URL.createObjectURL(file);
+                    pageUrls.push(url);
+                    img.src = url;
+                } catch {
+                    // Missing image: the alt text shows instead.
+                }
+            }
+        }
+
+        function escapeHtml(text) {
+            return text.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+        }
+
+        function safeDecode(text) {
+            try {
+                return decodeURIComponent(text);
+            } catch {
+                return text;
+            }
+        }
+
+        function showNotice(message) {
+            notice.textContent = message;
+            notice.hidden = false;
+        }
+
+        function hideNotice() {
+            notice.hidden = true;
+        }
+
+        function showError(error) {
+            showNotice(`Unable to open: ${error.message}`);
+        }
+
+        // --- Drag and drop ---
+        document.addEventListener("dragover", event => {
+            event.preventDefault();
+            document.body.classList.add("dragging");
+        });
+
+        document.addEventListener("dragleave", event => {
+            if (event.clientX === 0 && event.clientY === 0) {
+                document.body.classList.remove("dragging");
+            }
+        });
+
+        document.addEventListener("drop", event => {
+            event.preventDefault();
+            document.body.classList.remove("dragging");
+
+            const item = [...event.dataTransfer.items].find(candidate => candidate.kind === "file");
+            if (!item) return;
+
+            // Both must be requested while the drop event is live; the handle is what reaches the folder.
+            const file = item.getAsFile();
+            const pending = "getAsFileSystemHandle" in item ? item.getAsFileSystemHandle() : Promise.resolve(null);
+
+            pending
+                .then(handle => handle
+                    ? openHandle(handle)
+                    : file && navigate({ kind: "markdown", name: file.name, file }, ""))
+                .catch(showError);
+        });
+
+        // --- PWA: register the service worker so the app is installable and works offline ---
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", () => {
+                navigator.serviceWorker.register("./sw.js").catch(err =>
+                    console.warn("Service worker registration failed:", err)
+                );
+            });
+        }
+
+        // --- Install bar: Chrome only fires beforeinstallprompt in a browser tab, while the app is
+        // installable and not yet installed, so the bar never shows inside the installed app. ---
+        const installBanner = document.getElementById("installBanner");
+        const installText = document.getElementById("installText");
+        const installButton = document.getElementById("installButton");
+        let installPrompt = null;
+
+        function showInstallBanner(message, withButton) {
+            installText.textContent = message;
+            installButton.hidden = !withButton;
+            installButton.disabled = false;
+            installBanner.hidden = false;
+        }
+
+        window.addEventListener("beforeinstallprompt", event => {
+            if (matchMedia("(display-mode: standalone)").matches) return;
+            event.preventDefault();
+            installPrompt = event;
+            showInstallBanner("Install Markdown Viewer so double-clicking a .md file opens it here. Once installed it works offline.", true);
+        });
+
+        installButton.addEventListener("click", async () => {
+            if (!installPrompt) return;
+            const prompt = installPrompt;
+            installPrompt = null;
+            installButton.disabled = true;
+
+            try {
+                prompt.prompt();
+                const { outcome } = await prompt.userChoice;
+                if (outcome === "accepted") {
+                    showInstallBanner("Installing…", false);
+                } else {
+                    showInstallBanner("Not installed. Reload this page to try again.", false);
+                }
+            } catch (error) {
+                showInstallBanner(`Couldn't start the install: ${error.message}. Use the install icon in the address bar instead.`, false);
+            }
+        });
+
+        window.addEventListener("appinstalled", () => {
+            installPrompt = null;
+            showInstallBanner("Installed. Double-clicking a .md file now opens Markdown Viewer. If another app opens it instead, right-click the file → Open with → Choose another app → Markdown Viewer → Always. You can close this tab and the serve.cmd window.", false);
+        });
+
+        // --- File Handling API: receive files launched from Windows Explorer (double-click) ---
+        if ("launchQueue" in window) {
+            window.launchQueue.setConsumer(launchParams => {
+                if (!launchParams.files || !launchParams.files.length) return;
+                openHandle(launchParams.files[0]).catch(error => {
+                    viewer.textContent = `Unable to open file: ${error.message}`;
+                });
+            });
+        }
+    </script>
+</body>
+</html>

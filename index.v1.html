@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown Viewer</title>
+
+    <link rel="manifest" href="./manifest.webmanifest">
+    <meta name="theme-color" content="#292929">
+    <link rel="icon" href="./icon-192.png">
+
+    <script src="./marked.min.js"></script>
+
+    <style>
+        :root {
+            color-scheme: light dark;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #1e1e1e;
+            color: #ddd;
+        }
+
+        header {
+            position: sticky;
+            top: 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 18px;
+            background: #292929;
+            border-bottom: 1px solid #444;
+        }
+
+        button {
+            padding: 8px 14px;
+            border: 1px solid #666;
+            border-radius: 5px;
+            background: #3a3a3a;
+            color: white;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #4a4a4a;
+        }
+
+        #filename {
+            color: #aaa;
+        }
+
+        #dropMessage {
+            margin-left: auto;
+            color: #999;
+            font-size: 14px;
+        }
+
+        main {
+            max-width: 1000px;
+            min-height: calc(100vh - 60px);
+            margin: 0 auto;
+            padding: 30px;
+            line-height: 1.6;
+        }
+
+        body.dragging main {
+            outline: 3px dashed #888;
+            outline-offset: -12px;
+        }
+
+        h1, h2, h3, h4, h5, h6 {
+            color: #fff;
+            line-height: 1.25;
+        }
+
+        a {
+            color: #74b9ff;
+        }
+
+        pre {
+            overflow-x: auto;
+            padding: 16px;
+            background: #111;
+            border-radius: 6px;
+        }
+
+        code {
+            padding: 2px 5px;
+            background: #333;
+            border-radius: 4px;
+            font-family: Consolas, monospace;
+        }
+
+        pre code {
+            padding: 0;
+            background: transparent;
+        }
+
+        blockquote {
+            margin-left: 0;
+            padding-left: 16px;
+            border-left: 4px solid #666;
+            color: #aaa;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 8px 12px;
+            border: 1px solid #555;
+            text-align: left;
+        }
+
+        th {
+            background: #333;
+        }
+
+        img {
+            max-width: 100%;
+        }
+
+        hr {
+            border: 0;
+            border-top: 1px solid #555;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <button id="openButton">Open Markdown File</button>
+        <input id="fileInput" type="file" accept=".md,.markdown,text/markdown,text/plain" hidden>
+
+        <span id="filename">No file selected</span>
+        <span id="dropMessage">Drag and drop a Markdown file anywhere</span>
+    </header>
+
+    <main id="viewer">
+        <h1>Markdown Viewer</h1>
+        <p>Open or drag a <code>.md</code> file onto this window.</p>
+    </main>
+
+    <script>
+        const openButton = document.getElementById("openButton");
+        const fileInput = document.getElementById("fileInput");
+        const filename = document.getElementById("filename");
+        const viewer = document.getElementById("viewer");
+
+        openButton.addEventListener("click", () => fileInput.click());
+
+        fileInput.addEventListener("change", () => {
+            const file = fileInput.files[0];
+
+            if (file) {
+                displayFile(file);
+            }
+        });
+
+        async function displayFile(file) {
+            try {
+                const markdown = await file.text();
+
+                viewer.innerHTML = marked.parse(markdown);
+                filename.textContent = file.name;
+                document.title = `${file.name} - Markdown Viewer`;
+
+                viewer.querySelectorAll("a").forEach(link => {
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                });
+            } catch (error) {
+                viewer.textContent = `Unable to read file: ${error.message}`;
+            }
+        }
+
+        document.addEventListener("dragover", event => {
+            event.preventDefault();
+            document.body.classList.add("dragging");
+        });
+
+        document.addEventListener("dragleave", event => {
+            if (event.clientX === 0 && event.clientY === 0) {
+                document.body.classList.remove("dragging");
+            }
+        });
+
+        document.addEventListener("drop", event => {
+            event.preventDefault();
+            document.body.classList.remove("dragging");
+
+            const file = event.dataTransfer.files[0];
+
+            if (file) {
+                displayFile(file);
+            }
+        });
+
+        // --- PWA: register the service worker so the app is installable and works offline ---
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", () => {
+                navigator.serviceWorker.register("./sw.js").catch(err =>
+                    console.warn("Service worker registration failed:", err)
+                );
+            });
+        }
+
+        // --- File Handling API: receive files launched from Windows Explorer (double-click) ---
+        if ("launchQueue" in window) {
+            window.launchQueue.setConsumer(async launchParams => {
+                if (!launchParams.files || !launchParams.files.length) return;
+                try {
+                    const handle = launchParams.files[0];
+                    const file = await handle.getFile();
+                    await displayFile(file);
+                } catch (error) {
+                    viewer.textContent = `Unable to open file: ${error.message}`;
+                }
+            });
+        }
+    </script>
+</body>
+</html>
