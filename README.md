@@ -6,9 +6,15 @@ It is a web app installed through Chrome. Chrome keeps its own copy of these fil
 
 ## Install
 
-You need Google Chrome and Python 3. On Windows, the launcher uses `py`. On Linux, it uses `python3`.
+You need Google Chrome and Python 3.
 
-1. **Start the local server.** On Windows, double-click `serve.cmd`. On Linux, open a terminal in this folder and run `./serve.sh`. Leave the server running at `http://localhost:8080/`.
+1. **Start the local server.**
+
+   - **Linux.** Open a terminal in the repository folder and run [`./serve.sh`](serve.sh). The script uses `python3`.
+   - **Windows.** Double-click [`serve.cmd`](serve.cmd). The script uses the Python `py` launcher.
+
+   Leave the server running while you install the app.
+
 2. **Open the app in Chrome.** Go to `http://localhost:8080/`.
    Use exactly that address. Chrome treats a different port, `127.0.0.1` or the machine name as a different app, and it only allows installing from `localhost` or an `https` site.
 3. **Install it.** Click **Install app** in the blue bar at the top of the page, then confirm.
@@ -75,7 +81,8 @@ Afterwards, right-click a `.md` file → **Open with** → **Choose another app*
 | `sw.js` | Saves the app's files in Chrome so it works offline; the `CACHE` name is its version |
 | `manifest.webmanifest` | App name, icons, and the file types it can open |
 | `icon-192.png`, `icon-512.png` | App icons |
-| `serve.cmd`, `serve.sh` | Windows and Linux launchers for serving this folder at `http://localhost:8080/` |
+| [`serve.sh`](serve.sh) | Linux launcher for the local server |
+| [`serve.cmd`](serve.cmd) | Windows launcher for the local server |
 | `index.v1.html`, `sw.v1.js` | Earlier versions, kept for reference and not used by the app |
 
 ## License
