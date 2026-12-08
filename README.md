@@ -77,3 +77,8 @@ Afterwards, right-click a `.md` file → **Open with** → **Choose another app*
 | `icon-192.png`, `icon-512.png` | App icons |
 | `serve.cmd` | Serves this folder at `http://localhost:8080/` for installing or updating |
 | `index.v1.html`, `sw.v1.js` | Earlier versions, kept for reference and not used by the app |
+
+## License
+
+Markdown Viewer is released under the [MIT License](LICENSE). The bundled
+Marked library retains its [upstream license notices](LICENSE-MARKED.md).
