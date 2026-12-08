@@ -6,16 +6,16 @@ It is a web app installed through Chrome. Chrome keeps its own copy of these fil
 
 ## Install
 
-You need Google Chrome, and Python 3 with the `py` launcher (used by `serve.cmd`).
+You need Google Chrome and Python 3. On Windows, the launcher uses `py`. On Linux, it uses `python3`.
 
-1. **Start the local server.** Double-click `serve.cmd` and leave its window open. It serves this folder at `http://localhost:8080/`.
+1. **Start the local server.** On Windows, double-click `serve.cmd`. On Linux, open a terminal in this folder and run `./serve.sh`. Leave the server running at `http://localhost:8080/`.
 2. **Open the app in Chrome.** Go to `http://localhost:8080/`.
    Use exactly that address. Chrome treats a different port, `127.0.0.1` or the machine name as a different app, and it only allows installing from `localhost` or an `https` site.
 3. **Install it.** Click **Install app** in the blue bar at the top of the page, then confirm.
    If the blue bar isn't there, use the install icon at the right end of the address bar, or open the ⋮ menu → **Cast, save, and share** → **Install Markdown Viewer**.
    The app opens in its own window and appears in the Start menu as **Markdown Viewer**. Back in the Chrome tab, the bar changes to **Installed**.
    The bar only appears in a Chrome tab where the app isn't installed yet. You won't see it in the installed app, or in a tab once the app is installed.
-4. **Close the server.** Close the `serve.cmd` window. The app now runs from Chrome's copy, even offline.
+4. **Stop the server.** Close the `serve.cmd` window on Windows or press Ctrl+C in the Linux terminal. The app now runs from Chrome's copy, even offline.
 
 ## Make double-clicking a .md file open it
 
@@ -41,13 +41,13 @@ Use this when this folder holds a newer version than the installed app, for exam
 
 Everything else stays as it is: the Start menu entry, double-clicking `.md` files, and the folders you've allowed for following links. Only the app's own files are replaced.
 
-1. **Run `serve.cmd`.**
+1. **Start the local server.** Run `serve.cmd` on Windows or `./serve.sh` on Linux.
 2. **Open Markdown Viewer**, from the Start menu or by double-clicking a `.md` file. This first launch still shows the old version. While it opens, Chrome checks the server, sees that `sw.js` has changed, downloads the new files and deletes the old ones.
-   The `serve.cmd` window shows this as a `GET /sw.js` with status `200`, followed by requests for `index.html`, `marked.min.js` and the other files.
+   The server logs a `GET /sw.js` with status `200`, followed by requests for `index.html`, `marked.min.js` and the other files.
 3. **Close the app and open it again.** It's now running the new version.
-4. **Close the `serve.cmd` window.**
+4. **Stop the server.**
 
-If the `serve.cmd` window shows only `GET /sw.js` and no requests for the other files, Chrome didn't see a new version. Check that the version name in `sw.js` was changed.
+If the server logs show only `GET /sw.js` and no requests for the other files, Chrome didn't see a new version. Check that the version name in `sw.js` was changed.
 
 To check which version the app is running, press Ctrl+Shift+I in the app window and look under **Application** → **Cache storage**. The name listed there, for example `md-viewer-v3`, is the version.
 
@@ -75,7 +75,7 @@ Afterwards, right-click a `.md` file → **Open with** → **Choose another app*
 | `sw.js` | Saves the app's files in Chrome so it works offline; the `CACHE` name is its version |
 | `manifest.webmanifest` | App name, icons, and the file types it can open |
 | `icon-192.png`, `icon-512.png` | App icons |
-| `serve.cmd` | Serves this folder at `http://localhost:8080/` for installing or updating |
+| `serve.cmd`, `serve.sh` | Windows and Linux launchers for serving this folder at `http://localhost:8080/` |
 | `index.v1.html`, `sw.v1.js` | Earlier versions, kept for reference and not used by the app |
 
 ## License
